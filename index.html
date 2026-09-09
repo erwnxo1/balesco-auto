@@ -893,6 +893,49 @@
     .listings-grid.no-entrance-anim .card {
       animation: none !important;
     }
+    .similar-card {
+      background: linear-gradient(180deg, var(--card-2), var(--card));
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.25s cubic-bezier(.2,.8,.2,1), border-color 0.25s ease, box-shadow 0.25s ease;
+      display: flex;
+      flex-direction: column;
+    }
+    .similar-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--accent);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.25);
+    }
+    .similar-card .similar-card-img {
+      width: 100%;
+      height: 90px;
+      object-fit: cover;
+      background: #121419;
+      display: block;
+    }
+    .similar-card .similar-card-body {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .similar-card .similar-card-title {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .similar-card .similar-card-meta {
+      font-size: 0.65rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .card::before {
       content: '';
       position: absolute;
@@ -3215,6 +3258,10 @@
           <div style="display:flex;gap:6px;margin-bottom:.5rem;"><button onclick="openMessengerModal()" class="btn-action btn" style="display:flex;align-items:center;justify-content:center;gap:6px;border-color:var(--border);font-size:.85rem;flex:1;text-align:center;">📢 Soru Sor</button><button id="detailDmBtn" onclick="startDmWithUid(currentSelectedAd?.ownerId)" class="btn-action btn" style="display:flex;align-items:center;justify-content:center;gap:6px;border-color:var(--border);font-size:.85rem;flex:1;text-align:center;">✉️ Özel Mesaj</button></div>
           <div id="detailOwnerActionArea" style="display:flex;flex-direction:column;gap:6px;"></div>
         </div>
+        <div id="similarAdsSection" class="form-group full-width" style="display:none;margin-top:0.4rem;">
+          <div style="font-size:.75rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;margin-bottom:.7rem;">🔎 Benzer İlanlar</div>
+          <div id="similarAdsGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -4992,6 +5039,49 @@
     }
 
     // ----- İLAN DETAY -----
+    function renderSimilarAds(ad) {
+      const section = $('similarAdsSection');
+      const grid = $('similarAdsGrid');
+      if (!section || !grid) return;
+      const pool = adsData.filter(a =>
+        a.id !== ad.id && !a.isDraft && a.approved !== false && !a.isHidden
+      );
+      if (!pool.length) { section.style.display = 'none'; grid.innerHTML = ''; return; }
+
+      function score(other) {
+        let s = 0;
+        if (other.brand && ad.brand && other.brand === ad.brand) s += 5;
+        if (other.model && ad.model && other.model === ad.model) s += 4;
+        if (other.bodyType && ad.bodyType && other.bodyType === ad.bodyType) s += 2;
+        if (other.fuel && ad.fuel && other.fuel === ad.fuel) s += 1;
+        if (other.drive && ad.drive && other.drive === ad.drive) s += 1;
+        if (ad.year && other.year) s -= Math.min(3, Math.abs(other.year - ad.year) / 3);
+        if (ad.hp && other.hp) s -= Math.min(3, Math.abs(other.hp - ad.hp) / 80);
+        return s;
+      }
+
+      const ranked = pool
+        .map(a => ({ ad: a, s: score(a) }))
+        .sort((x, y) => y.s - x.s || (y.ad.createdAt || 0) - (x.ad.createdAt || 0))
+        .slice(0, 6);
+
+      if (!ranked.length) { section.style.display = 'none'; grid.innerHTML = ''; return; }
+
+      grid.innerHTML = ranked.map(({ ad: a }) => {
+        const img = (a.images && a.images.length) ? a.images[a.thumbnailIndex || 0] || a.images[0] : 'https://placehold.co/200';
+        const metaBits = [a.year, a.km != null ? Number(a.km).toLocaleString('tr-TR') + ' km' : null, a.hp ? a.hp + ' HP' : null].filter(Boolean).join(' • ');
+        return `
+          <div class="similar-card" onclick="openDetailModal('${escapeHtml(a.id)}')">
+            <img class="similar-card-img" src="${escapeHtml(img)}" alt="${escapeHtml(a.title || '')}" loading="lazy">
+            <div class="similar-card-body">
+              <div class="similar-card-title">${escapeHtml(a.title || (a.brand + ' ' + a.model))}</div>
+              <div class="similar-card-meta">${escapeHtml(metaBits)}</div>
+            </div>
+          </div>`;
+      }).join('');
+      section.style.display = 'block';
+    }
+
     async function openDetailModal(adId) {
       currentSelectedAdId = adId;
       const ad = adsData.find(a => a.id === adId);
@@ -5071,6 +5161,7 @@
       // tarihi, canlı ban rozeti vb.) ağ isteği tamamlanana kadar arka planda
       // güncellenir. Böylece açılış artık ağ gecikmesine bağlı değildir.
       $('detailModal').classList.add('active');
+      renderSimilarAds(ad);
       if (!(history.state && history.state.adId === adId)) {
         const urlPart = ad.shortId ? String(ad.shortId) : encodeURIComponent(adId);
         history.pushState({ adId }, '', location.pathname + '#' + urlPart);
